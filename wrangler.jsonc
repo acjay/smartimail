@@ -4,6 +4,8 @@
   "main": "src/index.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
+  // Only serve on the Access-protected workers.dev hostname.
+  "preview_urls": false,
 
   // Watchdog: makes sure the syncer's alarm loop is running. The loop itself
   // polls Fastmail every SYNC_INTERVAL_SECONDS.
