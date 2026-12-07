@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { JmapMethodError } from "../src/jmap/client";
+import { JmapHttpError, JmapMethodError } from "../src/jmap/client";
 import type { ChangesResponse, Email, Identity, Mailbox } from "../src/jmap/types";
 import type { MailEvent, MailSource, MessageMeta, SyncStore } from "../src/sync/model";
 import { STATE_KEYS, syncOnce } from "../src/sync/sync";
@@ -48,9 +48,24 @@ class FakeSource implements MailSource {
   async queryEmailIdsSince(after: Date) {
     return [...this.emails.values()].filter((e) => Date.parse(e.receivedAt) >= after.getTime()).map((e) => e.id);
   }
+  async queryEmailIds(filter: Record<string, unknown>, limit: number) {
+    return [...this.emails.values()].filter((e) => e.mailboxIds[String(filter.inMailbox)]).slice(0, limit).map((e) => e.id);
+  }
   async getEmails(ids: string[]) { return ids.flatMap((id) => this.emails.get(id) ?? []); }
-  async getMailboxes() { return { state: "m1", list: [{ id: "inbox", name: "Inbox", parentId: null, role: "inbox", sortOrder: 0 }] }; }
-  async getIdentities() { return [{ id: "i1", name: "Me", email: "Me@Example.com" }]; }
+  async getMailboxes() {
+    return {
+      state: "m1",
+      list: [
+        { id: "inbox", name: "Inbox", parentId: null, role: "inbox", sortOrder: 0 },
+        { id: "sent", name: "Sent", parentId: null, role: "sent", sortOrder: 1 },
+      ],
+    };
+  }
+  identitiesError?: Error;
+  async getIdentities() {
+    if (this.identitiesError) throw this.identitiesError;
+    return [{ id: "i1", name: "Me", email: "Me@Example.com" }];
+  }
 }
 
 function setup() {
@@ -75,7 +90,7 @@ describe("syncOnce", () => {
     expect(store.messages.get("a")).toMatchObject({ fromEmail: "ann@example.com", mailboxIds: ["inbox"] });
     expect(store.state.get(STATE_KEYS.emailState)).toBe("s1");
     expect(store.identities).toHaveLength(1);
-    expect(store.mailboxes).toHaveLength(1);
+    expect(store.mailboxes).toHaveLength(2);
     expect(published).toEqual([]);
   });
 
@@ -136,5 +151,33 @@ describe("syncOnce", () => {
     const result = await run();
 
     expect(result.mailboxesRefreshed).toBe(false);
+  });
+
+  it("derives identities from the Sent mailbox when the token can't use Identity/get", async () => {
+    const { source, store, run } = setup();
+    // The response Fastmail gives a read-only token.
+    source.identitiesError = new JmapHttpError(
+      403,
+      JSON.stringify({ status: "403", type: "urn:ietf:params:jmap:error:unknownCapability" }),
+    );
+    source.emails.set("s1", email("s1", { mailboxIds: { sent: true }, from: [{ name: "Alan", email: "Alan@Example.com" }] }));
+    source.emails.set("s2", email("s2", { mailboxIds: { sent: true }, from: [{ name: "Alan", email: "alan@example.com" }] }));
+    source.emails.set("in", email("in"));
+
+    const result = await run();
+
+    expect(result.mode).toBe("backfill");
+    expect(store.identities).toEqual([{ id: "sent:alan@example.com", name: "Alan", email: "alan@example.com" }]);
+  });
+
+  it("keeps the backfill position when a later step fails", async () => {
+    const { source, store, run } = setup();
+    source.identitiesError = new Error("network down");
+    source.emails.set("a", email("a"));
+
+    await expect(run()).rejects.toThrow("network down");
+    // Next cycle follows changes instead of re-downloading everything.
+    expect(store.state.get(STATE_KEYS.emailState)).toBe("s1");
+    expect(store.messages.has("a")).toBe(true);
   });
 });

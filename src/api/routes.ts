@@ -25,7 +25,7 @@ api.get("/status", async (c) => {
   return c.json({
     lastSyncAt: byKey[STATE_KEYS.lastSyncAt] ?? null,
     lastBackfillAt: byKey[STATE_KEYS.lastBackfillAt] ?? null,
-    lastError: byKey[STATE_KEYS.lastError] ?? null,
+    lastError: byKey[STATE_KEYS.lastError] || null,
     counts,
   });
 });

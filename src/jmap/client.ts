@@ -26,13 +26,33 @@ export class JmapMethodError extends Error {
 }
 
 export class JmapHttpError extends Error {
+  /** JMAP request-level error type from the problem-details body, if any. */
+  readonly type: string | undefined;
+
   constructor(
     readonly status: number,
     body: string,
   ) {
     super(`JMAP HTTP ${status}: ${body.slice(0, 500)}`);
     this.name = "JmapHttpError";
+    try {
+      const parsed = JSON.parse(body) as { type?: unknown };
+      this.type = typeof parsed.type === "string" ? parsed.type : undefined;
+    } catch {
+      this.type = undefined;
+    }
   }
+}
+
+/** True when the token isn't allowed to use a capability or method. */
+export function isPermissionError(err: unknown): boolean {
+  if (err instanceof JmapHttpError) {
+    return err.status === 403 || err.type === "urn:ietf:params:jmap:error:unknownCapability";
+  }
+  if (err instanceof JmapMethodError) {
+    return ["forbidden", "accountNotSupportedByMethod", "unknownMethod"].includes(err.type);
+  }
+  return false;
 }
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
@@ -114,6 +134,16 @@ export class JmapClient {
 
   async emailChanges(sinceState: string, maxChanges = 256): Promise<ChangesResponse> {
     return this.call<ChangesResponse>("Email/changes", { sinceState, maxChanges });
+  }
+
+  /** One page of email ids matching `filter`, newest first. */
+  async queryEmailIds(filter: Record<string, unknown>, limit: number): Promise<string[]> {
+    const res = await this.call<{ ids: string[] }>("Email/query", {
+      filter,
+      sort: [{ property: "receivedAt", isAscending: false }],
+      limit,
+    });
+    return res.ids;
   }
 
   /** Ids of emails received at or after `after`, newest first. */

@@ -15,6 +15,7 @@ const QUEUE_BATCH = 100;
 export class MailboxSyncer extends DurableObject<Env> {
   private inflight?: Promise<SyncResult>;
   private consecutiveFailures = 0;
+  private errorCleared = false;
 
   /** Starts the alarm loop if it isn't already scheduled. Idempotent. */
   async start(): Promise<{ nextAlarm: number }> {
@@ -48,6 +49,7 @@ export class MailboxSyncer extends DurableObject<Env> {
     } catch (err) {
       this.consecutiveFailures++;
       delay = Math.min(intervalMs * 2 ** this.consecutiveFailures, MAX_BACKOFF_MS);
+      this.errorCleared = false;
       console.error("sync failed", err);
       await new D1SyncStore(this.env.DB)
         .setState(STATE_KEYS.lastError, `${new Date().toISOString()} ${String(err)}`)
@@ -63,10 +65,11 @@ export class MailboxSyncer extends DurableObject<Env> {
       sessionUrl: this.env.FASTMAIL_SESSION_URL,
     });
     const queue = this.env.MESSAGE_QUEUE;
-    return syncOnce(
+    const store = new D1SyncStore(this.env.DB);
+    const result = await syncOnce(
       {
         source,
-        store: new D1SyncStore(this.env.DB),
+        store,
         sink: {
           async publish(events: MailEvent[]) {
             for (let i = 0; i < events.length; i += QUEUE_BATCH) {
@@ -77,5 +80,10 @@ export class MailboxSyncer extends DurableObject<Env> {
       },
       { backfillDays: intVar(this.env.BACKFILL_DAYS, 30) },
     );
+    if (!this.errorCleared) {
+      await store.setState(STATE_KEYS.lastError, "");
+      this.errorCleared = true;
+    }
+    return result;
   }
 }

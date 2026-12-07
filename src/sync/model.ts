@@ -68,6 +68,7 @@ export interface MailSource {
   emailState(): Promise<string>;
   emailChanges(sinceState: string, maxChanges?: number): Promise<import("../jmap/types").ChangesResponse>;
   queryEmailIdsSince(after: Date): Promise<string[]>;
+  queryEmailIds(filter: Record<string, unknown>, limit: number): Promise<string[]>;
   getEmails(ids: string[]): Promise<Email[]>;
   getMailboxes(): Promise<{ state: string; list: Mailbox[] }>;
   getIdentities(): Promise<Identity[]>;

@@ -40,7 +40,8 @@ test/                 Vitest unit tests
 
 1. **Fastmail API token:** Fastmail → Settings → Privacy & Security →
    Connected apps & API tokens → New API token. Grant **Email (read-only)** for
-   now; write access and Calendars come in later steps.
+   now (Smartimail never needs Submission/sending; it reads your addresses
+from the Sent mailbox instead). Write access and Calendars come in later steps.
 2. **Create resources:**
    ```sh
    npm install
