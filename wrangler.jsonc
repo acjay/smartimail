@@ -1,0 +1,42 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "smartimail",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "observability": { "enabled": true },
+
+  // Watchdog: makes sure the syncer's alarm loop is running. The loop itself
+  // polls Fastmail every SYNC_INTERVAL_SECONDS.
+  "triggers": { "crons": ["*/5 * * * *"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "smartimail",
+      // From `npx wrangler d1 create smartimail`
+      "database_id": "REPLACE_WITH_D1_DATABASE_ID",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "durable_objects": {
+    "bindings": [{ "name": "SYNCER", "class_name": "MailboxSyncer" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["MailboxSyncer"] }],
+
+  "queues": {
+    "producers": [{ "binding": "MESSAGE_QUEUE", "queue": "smartimail-messages" }],
+    "consumers": [
+      { "queue": "smartimail-messages", "max_batch_size": 10, "max_batch_timeout": 1 }
+    ]
+  },
+
+  "vars": {
+    "BACKFILL_DAYS": "30",
+    "SYNC_INTERVAL_SECONDS": "15",
+    // Cloudflare Access: e.g. "yourteam.cloudflareaccess.com" and the app's AUD tag.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": ""
+  }
+  // Secrets (wrangler secret put): FASTMAIL_API_TOKEN
+}

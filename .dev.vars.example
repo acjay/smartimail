@@ -1,0 +1,4 @@
+# Copy to .dev.vars for `wrangler dev`. Never commit .dev.vars.
+FASTMAIL_API_TOKEN=fmu1-...
+# Local dev only: skip Cloudflare Access JWT checks.
+DEV_ALLOW_UNAUTHENTICATED=true
