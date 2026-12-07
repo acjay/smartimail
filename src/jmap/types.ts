@@ -36,6 +36,22 @@ export interface Email {
   "header:List-Id:asText"?: string | null;
 }
 
+export interface EmailBodyPart {
+  partId: string | null;
+  blobId: string | null;
+  type: string;
+  name?: string | null;
+  size?: number;
+}
+
+/** An Email fetched with body values, for analysis. */
+export interface EmailWithBody extends Email {
+  textBody?: EmailBodyPart[];
+  htmlBody?: EmailBodyPart[];
+  attachments?: EmailBodyPart[];
+  bodyValues?: Record<string, { value: string; isTruncated?: boolean }>;
+}
+
 export interface Mailbox {
   id: string;
   name: string;
@@ -78,3 +94,14 @@ export const EMAIL_METADATA_PROPERTIES = [
   "size",
   "header:List-Id:asText",
 ] as const;
+
+export const EMAIL_BODY_PROPERTIES = [
+  ...EMAIL_METADATA_PROPERTIES,
+  "textBody",
+  "htmlBody",
+  "attachments",
+  "bodyValues",
+] as const;
+
+/** Enough of each thread message to reason about participation. */
+export const THREAD_EMAIL_PROPERTIES = ["id", "threadId", "from", "receivedAt", "keywords", "mailboxIds"] as const;

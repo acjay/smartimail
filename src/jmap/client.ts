@@ -2,9 +2,12 @@ import {
   CAP_CORE,
   CAP_MAIL,
   CAP_SUBMISSION,
+  EMAIL_BODY_PROPERTIES,
   EMAIL_METADATA_PROPERTIES,
+  THREAD_EMAIL_PROPERTIES,
   type ChangesResponse,
   type Email,
+  type EmailWithBody,
   type Identity,
   type Invocation,
   type JmapSession,
@@ -172,6 +175,41 @@ export class JmapClient {
       out.push(...res.list);
     }
     return out;
+  }
+
+  /** One email with its text/HTML body values (each capped at maxBodyBytes). */
+  async getEmailWithBody(id: string, maxBodyBytes = 64_000): Promise<EmailWithBody | null> {
+    const res = await this.call<{ list: EmailWithBody[] }>("Email/get", {
+      ids: [id],
+      properties: EMAIL_BODY_PROPERTIES,
+      fetchTextBodyValues: true,
+      fetchHTMLBodyValues: true,
+      maxBodyValueBytes: maxBodyBytes,
+    });
+    return res.list[0] ?? null;
+  }
+
+  /** Every email in a thread, with just enough properties for participation checks. */
+  async getThreadEmails(threadId: string): Promise<Email[]> {
+    const accountId = await this.accountId();
+    const responses = await this.request([
+      ["Thread/get", { accountId, ids: [threadId] }, "t"],
+      [
+        "Email/get",
+        {
+          accountId,
+          "#ids": { resultOf: "t", name: "Thread/get", path: "/list/*/emailIds" },
+          properties: THREAD_EMAIL_PROPERTIES,
+        },
+        "e",
+      ],
+    ]);
+    const emailResponse = responses.find(([, , id]) => id === "e");
+    if (!emailResponse || emailResponse[0] === "error") {
+      const err = emailResponse?.[1] ?? responses[0]?.[1] ?? {};
+      throw new JmapMethodError("Thread/get", String(err.type ?? "unknown"));
+    }
+    return (emailResponse[1] as { list: Email[] }).list;
   }
 
   async getMailboxes(): Promise<{ state: string; list: Mailbox[] }> {

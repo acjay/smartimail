@@ -36,6 +36,10 @@
 			]
 		}
 	],
+	// Workers AI: Clef (decisions) and Clairic (extraction).
+	"ai": {
+		"binding": "AI"
+	},
 	"queues": {
 		"producers": [
 			{
@@ -47,13 +51,16 @@
 			{
 				"queue": "smartimail-messages",
 				"max_batch_size": 10,
-				"max_batch_timeout": 1
+				"max_batch_timeout": 1,
+				"max_retries": 3
 			}
 		]
 	},
 	"vars": {
 		"BACKFILL_DAYS": "30",
 		"SYNC_INTERVAL_SECONDS": "15",
+		// "clef" (27B, $0.24/M input tokens) or "clef-flash" (9B, $0.038/M).
+		"CLEF_MODEL": "clef",
 		// Cloudflare Access: e.g. "yourteam.cloudflareaccess.com" and the app's AUD tag.
 		"ACCESS_TEAM_DOMAIN": "misty-butterfly-2125.cloudflareaccess.com",
 		"ACCESS_AUD": "5046e0772ac061d2568140e8e00c6dec818d1ceaab615e5d1bcf35ba5fa17b32"

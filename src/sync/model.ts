@@ -59,6 +59,15 @@ export interface SyncStore {
   replaceIdentities(identities: Identity[]): Promise<void>;
 }
 
+/** Manual request to analyze a message (from the UI or a backfill). */
+export interface AnalyzeRequest {
+  type: "analyze";
+  emailId: string;
+  force?: boolean;
+}
+
+export type QueueMessage = MailEvent | AnalyzeRequest;
+
 export interface EventSink {
   publish(events: MailEvent[]): Promise<void>;
 }

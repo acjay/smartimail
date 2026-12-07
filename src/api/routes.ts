@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { syncerStub, type Env } from "../env";
 import { STATE_KEYS } from "../sync/sync";
-import { requireAccess } from "./auth";
+import { CATALOG, catalogVersions } from "../analysis/catalog";
+import { D1AnalysisStore } from "../analysis/d1-store";
+import { enqueueAnalysis, enqueueRecent } from "../analysis/enqueue";
 
 export const api = new Hono<{ Bindings: Env }>();
-
-api.use("*", requireAccess);
 
 api.get("/health", (c) => c.json({ ok: true }));
 
@@ -69,4 +69,31 @@ api.get("/messages", async (c) => {
       hasAttachment: r.has_attachment === 1,
     })),
   );
+});
+
+/** Queue messages from the last ?days=7 (registered before /analyze/:id so "recent" isn't taken as an id). (default: only ones not yet analyzed). */
+api.post("/analyze/recent", async (c) => {
+  const days = Math.min(Number(c.req.query("days") ?? 7) || 7, 90);
+  return c.json({ queued: await enqueueRecent(c.env, days, c.req.query("force") === "1") });
+});
+
+/** Queue one message for (re-)analysis. ?force=1 recomputes model answers. */
+api.post("/analyze/:id", async (c) => {
+  await enqueueAnalysis(c.env, [c.req.param("id")], c.req.query("force") === "1");
+  return c.json({ queued: 1 });
+});
+
+/** Latest attribute values for a message. */
+api.get("/messages/:id/attributes", async (c) => {
+  const values = await new D1AnalysisStore(c.env.DB).getAttributeValues(c.req.param("id"));
+  const versions = await catalogVersions();
+  return c.json(
+    values.map((v) => ({ ...v, current: versions.get(v.attributeId) === v.version })),
+  );
+});
+
+/** The attribute catalog with current versions. */
+api.get("/catalog", async (c) => {
+  const versions = await catalogVersions();
+  return c.json(CATALOG.map((d) => ({ ...d, version: versions.get(d.id) })));
 });

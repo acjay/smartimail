@@ -66,9 +66,14 @@ export class D1SyncStore implements SyncStore {
   }
 
   async deleteMessages(ids: string[]): Promise<void> {
-    const stmt = this.db.prepare("DELETE FROM messages WHERE id = ?");
+    // Analysis rows go with the message.
+    const stmts = [
+      this.db.prepare("DELETE FROM messages WHERE id = ?"),
+      this.db.prepare("DELETE FROM attribute_values WHERE message_id = ?"),
+      this.db.prepare("DELETE FROM message_analysis WHERE message_id = ?"),
+    ];
     for (let i = 0; i < ids.length; i += BATCH) {
-      await this.db.batch(ids.slice(i, i + BATCH).map((id) => stmt.bind(id)));
+      await this.db.batch(ids.slice(i, i + BATCH).flatMap((id) => stmts.map((s) => s.bind(id))));
     }
   }
 

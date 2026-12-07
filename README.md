@@ -4,10 +4,25 @@ Classifies Fastmail email with System One models (Cloudflare Clef for decisions,
 Clairic for extraction) and acts through Fastmail labels, flags, archiving and
 calendar events. Design doc: in Notion ("Smartimail design doc").
 
-**Status: step 1. Read-only metadata sync.** A Durable Object polls Fastmail's
-JMAP `Email/changes` every 15 seconds and mirrors message metadata (no bodies),
-mailboxes and identities into D1. New and changed messages are published to a
-Queue, where the engine will run (step 2). Nothing is written to Fastmail yet.
+**Status: step 2. Attributes (read-only).** A Durable Object polls Fastmail's
+JMAP `Email/changes` every 15 seconds and mirrors message metadata (no bodies)
+into D1. Each new message goes through a queue to the analysis engine:
+
+1. **Deterministic attributes** computed from Fastmail data: from me, active thread,
+   replied to, calendar attachment, mailing list.
+2. **One Clef call** (`@cf/cloudflare/clef`) answering every decision question:
+   attention, needs reply, receipt, event kind, Cub Scouts, home renovation, recruiter.
+3. **One Clairic call** (`@cf/cloudflare/clairic`) for the receipt and/or event fields,
+   only when the matching Clef answer clears its gate.
+
+Bodies are fetched from Fastmail when needed and never stored. Messages I sent
+aren't sent to models, but they refresh "replied"/"active thread" on the rest
+of the thread. Nothing is written to Fastmail yet.
+
+The attribute catalog (questions, options, fields, gates) is in
+`src/analysis/catalog.ts`. Each attribute's version is a hash of its
+definition, so rewording a question creates a new version, and old answers
+are kept for comparison.
 
 ## Layout
 
@@ -19,7 +34,12 @@ src/
   sync/sync.ts        Sync algorithm (backfill, Email/changes, mailbox refresh), pure and tested
   sync/d1-store.ts    D1 persistence
   sync/syncer-do.ts   MailboxSyncer Durable Object (alarm loop, backoff)
-  api/                Hono routes + Cloudflare Access JWT check
+  analysis/catalog.ts Attribute definitions (questions, extraction fields, gates)
+  analysis/engine.ts  Per-message analysis: deterministic → Clef → gated Clairic
+  analysis/models.ts  Clef/Clairic request and response types, Workers AI runner
+  analysis/text.ts    Body → text (HTML stripping, quoted-reply removal)
+  api/                JSON API + Cloudflare Access JWT check
+  ui/                 Server-rendered pages (Hono JSX)
 migrations/           D1 schema
 test/                 Vitest unit tests
 ```
@@ -72,6 +92,14 @@ from the Sent mailbox instead). Write access and Calendars come in later steps.
 | GET | `/api/messages?limit=50&before=<ISO>` | recent message metadata with mailbox names |
 | POST | `/api/sync/start` / `/api/sync/stop` | start or stop the polling loop |
 | POST | `/api/sync/run` | run one cycle now |
+| POST | `/api/analyze/recent?days=7[&force=1]` | queue analysis of recent (unanalyzed) mail |
+| POST | `/api/analyze/:id[?force=1]` | queue one message; `force` recomputes model answers |
+| GET | `/api/messages/:id/attributes` | latest attribute values |
+| GET | `/api/catalog` | attribute definitions with current versions |
+
+Pages: `/messages` (list with attention and signal chips) and `/messages/:id`
+(every answer with its full probability distribution, extracted fields with
+confidence and source text, model calls, earlier versions).
 
 ## Local development
 
@@ -82,4 +110,13 @@ npm run dev
 curl -X POST localhost:8787/api/sync/run
 ```
 
+`wrangler dev` needs `npx wrangler login`, because the Workers AI binding always
+runs remotely, so model calls made in local dev are real and billed.
+
 `npm test` runs unit tests and `npm run typecheck` checks types.
+
+## Cost
+
+At ~50 messages a day and ~1–2k input tokens each: Clef ≈ $0.24/M tokens,
+Clairic ≈ $0.10/M, so under $1/month. Set `CLEF_MODEL` to `clef-flash`
+($0.038/M) to compare. Clef and Clairic are listed as zero data retention.

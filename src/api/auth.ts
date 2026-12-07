@@ -33,3 +33,11 @@ export const requireAccess: MiddlewareHandler<{ Bindings: Env }> = async (c, nex
   }
   return next();
 };
+
+/** Rejects cross-site form posts: browsers send Origin on POST. */
+export const requireSameOrigin: MiddlewareHandler<{ Bindings: Env }> = async (c, next) => {
+  if (c.req.method === "GET" || c.req.method === "HEAD") return next();
+  const origin = c.req.header("Origin");
+  if (origin && origin !== new URL(c.req.url).origin) return c.json({ error: "cross-origin request" }, 403);
+  return next();
+};

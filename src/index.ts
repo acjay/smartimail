@@ -1,13 +1,17 @@
 import { Hono } from "hono";
+import { requireAccess, requireSameOrigin } from "./api/auth";
 import { api } from "./api/routes";
 import { syncerStub, type Env } from "./env";
-import type { MailEvent } from "./sync/model";
+import { handleQueueBatch } from "./analysis/consumer";
+import type { QueueMessage } from "./sync/model";
+import { ui } from "./ui/routes";
 
 export { MailboxSyncer } from "./sync/syncer-do";
 
 const app = new Hono<{ Bindings: Env }>();
+app.use("*", requireAccess, requireSameOrigin);
 app.route("/api", api);
-app.get("/", (c) => c.text("smartimail: see /api/status"));
+app.route("/", ui);
 
 export default {
   fetch: app.fetch,
@@ -17,11 +21,8 @@ export default {
     ctx.waitUntil(syncerStub(env).start());
   },
 
-  /** Engine entry point. Step 1 only logs; classification arrives in step 2. */
-  async queue(batch, _env) {
-    for (const msg of batch.messages) {
-      console.log("mail event", msg.body.type, msg.body.emailId);
-      msg.ack();
-    }
+  /** Engine: analyzes new and changed messages. */
+  async queue(batch, env) {
+    await handleQueueBatch(batch, env);
   },
-} satisfies ExportedHandler<Env, MailEvent>;
+} satisfies ExportedHandler<Env, QueueMessage>;
